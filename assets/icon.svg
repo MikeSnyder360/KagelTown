@@ -1,0 +1,24 @@
+<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <!-- Main background circle -->
+  <circle cx="512" cy="512" r="512" fill="#ebd8cf"/>
+
+  <!-- Inner circle - the pacer -->
+  <circle cx="512" cy="512" r="333" fill="#f5ead5"/>
+
+  <!-- Concentric breathing rings -->
+  <!-- Outermost ring - warm peachy -->
+  <circle cx="512" cy="512" r="333" fill="none" stroke="#ebd8cf" stroke-width="67"/>
+
+  <!-- Middle ring - warm brown -->
+  <circle cx="512" cy="512" r="283" fill="none" stroke="#c29e8f" stroke-width="67"/>
+
+  <!-- Inner ring - rust/terracotta -->
+  <circle cx="512" cy="512" r="231" fill="none" stroke="#d59478" stroke-width="67"/>
+
+  <!-- Dual dots at bottom representing Strength and Release -->
+  <!-- Left dot - Strength (rust/warm) -->
+  <circle cx="352" cy="716" r="51" fill="#d59478"/>
+
+  <!-- Right dot - Release (cool blue-grey) -->
+  <circle cx="672" cy="716" r="51" fill="#b8cccf"/>
+</svg>
