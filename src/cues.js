@@ -7,20 +7,30 @@ import * as Haptics from 'expo-haptics';
 //
 //   squeeze — a rep starts
 //   release — let go
+//   inhale  — breathe in  (release track)
+//   exhale  — breathe out (release track)
 //   tick    — 3/2/1 into the end of a long hold
 //   done    — block finished / session finished
 const SOURCES = {
   squeeze: require('../assets/go.wav'),
   release: require('../assets/tick.wav'),
+  inhale: require('../assets/go.wav'),
+  exhale: require('../assets/tick.wav'),
   tick: require('../assets/tick.wav'),
   done: require('../assets/done.wav'),
 };
 
 // Heavy for the squeeze, light for the release — you should be able to tell the
 // two apart through a pocket without looking.
+//
+// The breath cues are deliberately the two *softest* styles available. The
+// release track is down-training: a sharp buzz every four seconds would keep
+// you braced, which is the exact thing these moves are meant to undo.
 const HAPTICS = {
   squeeze: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy),
   release: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light),
+  inhale: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft),
+  exhale: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft),
   tick: () => Haptics.selectionAsync(),
   done: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
 };

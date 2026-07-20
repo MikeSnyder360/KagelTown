@@ -8,6 +8,7 @@ import { colors, radius, space, type } from '../theme';
 export default function SummaryScreen({ session, previous, todayCount, onDone }) {
   const level = LEVELS[session.level];
   const modeLabel = MODES[session.type]?.label ?? session.type;
+  const isRelease = (session.track ?? 'strength') === 'release';
 
   // Every phase is on a timer, so total time barely moves between sessions. What
   // does move is how much of the planned hold you actually held — letting go
@@ -26,10 +27,14 @@ export default function SummaryScreen({ session, previous, todayCount, onDone })
         <Label color={colors.release}>Saved</Label>
         <Text style={styles.title}>{modeLabel} complete</Text>
         <Text style={styles.subtitle}>
-          {level.label} · {session.reps} reps
-          {todayCount >= level.dailyTarget
-            ? " · that's today's target met"
-            : ` · ${todayCount} of ${level.dailyTarget} today`}
+          {level.label} · {session.reps} {isRelease ? 'breaths' : 'reps'}
+          {/* A release session isn't a rep toward the daily strength target, so
+              it doesn't report progress against one. */}
+          {isRelease
+            ? ''
+            : todayCount >= level.dailyTarget
+              ? " · that's today's target met"
+              : ` · ${todayCount} of ${level.dailyTarget} today`}
         </Text>
 
         <Card style={styles.ratingCard}>
@@ -48,12 +53,26 @@ export default function SummaryScreen({ session, previous, todayCount, onDone })
         </Card>
 
         <View style={styles.stats}>
-          <Stat label="Under tension" value={tension(session.tensionMs)} />
-          <Stat label="Held" value={`${held}%`} accent={held >= 95 ? colors.release : colors.text} />
-          <Stat label="Total" value={clock(session.totalMs)} />
+          {isRelease ? (
+            <>
+              <Stat label="Breaths" value={String(session.reps)} accent={colors.release} />
+              <Stat label="Moves" value={String(session.blocks.length)} />
+              <Stat label="Total" value={clock(session.totalMs)} />
+            </>
+          ) : (
+            <>
+              <Stat label="Under tension" value={tension(session.tensionMs)} />
+              <Stat
+                label="Held"
+                value={`${held}%`}
+                accent={held >= 95 ? colors.release : colors.text}
+              />
+              <Stat label="Total" value={clock(session.totalMs)} />
+            </>
+          )}
         </View>
 
-        {previous && (
+        {previous && !isRelease && (
           <Card style={styles.deltaCard}>
             <Label>Against your last {level.label} {modeLabel.toLowerCase()}</Label>
             <View style={styles.deltaRow}>
@@ -100,7 +119,13 @@ export default function SummaryScreen({ session, previous, todayCount, onDone })
                   {block.reps} × {block.holdSec}s
                 </Text>
               </View>
-              <Text style={styles.blockTension}>{tension(block.tensionMs)}</Text>
+              <Text style={styles.blockTension}>
+                {/* A release block has no contraction to report, so the useful
+                    number is how long you were in it. */}
+                {isRelease
+                  ? tension(block.reps * block.holdSec * 2 * 1000)
+                  : tension(block.tensionMs)}
+              </Text>
             </View>
           ))}
         </Card>

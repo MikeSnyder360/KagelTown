@@ -10,8 +10,19 @@ export function dayStamp(iso) {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
-export function countToday(history, today = dayStamp()) {
-  return history.filter((s) => dayStamp(s.startedAt) === today).length;
+/**
+ * Sessions logged today. `track` narrows it — the daily target is a target for
+ * the *strength* work, and a release session is something you do because you're
+ * sore, not a rep toward a quota. Counting them together would tell someone in
+ * pain that they'd finished training they hadn't done.
+ */
+export function countToday(history, { track, today = dayStamp() } = {}) {
+  return history.filter(
+    (s) =>
+      dayStamp(s.startedAt) === today &&
+      // Sessions saved before the release track existed have no `track` field.
+      (track == null || (s.track ?? 'strength') === track)
+  ).length;
 }
 
 /**

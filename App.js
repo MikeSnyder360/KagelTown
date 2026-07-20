@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 
 import { initCues } from './src/cues';
+import { configureHandler, syncReminders } from './src/notifications';
 import HistoryScreen from './src/screens/HistoryScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import RatingScreen from './src/screens/RatingScreen';
@@ -34,6 +35,7 @@ export default function App() {
   const [pendingBuilder, setPendingBuilder] = useState(null);
   const [saved, setSaved] = useState(null);
   const [previous, setPrevious] = useState(null);
+  const [reminderDenied, setReminderDenied] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -43,7 +45,30 @@ export default function App() {
       setReady(true);
       initCues();
     })();
+    configureHandler();
   }, []);
+
+  // Reconciles the OS schedule with settings. Cancel-then-reschedule makes this
+  // idempotent, and it only asks for permission once reminders are actually on,
+  // so a first launch never triggers a permission prompt.
+  //
+  // `level` is a dependency because it sets how many reminders a day fire.
+  useEffect(() => {
+    if (!ready) return undefined;
+    let cancelled = false;
+    syncReminders(settings).then((result) => {
+      if (!cancelled) setReminderDenied(settings.reminderEnabled && !result.permission);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    ready,
+    settings.reminderEnabled,
+    settings.reminderHour,
+    settings.reminderMinute,
+    settings.level,
+  ]);
 
   const updateSettings = useCallback((patch) => {
     setSettings((prev) => {
@@ -92,7 +117,9 @@ export default function App() {
     setScreen('home');
   }, []);
 
-  const todayCount = useMemo(() => countToday(history), [history]);
+  // The home card's "1 of 2 today" tracks the strength work only; the streak
+  // counts any session, because showing up at all is the habit worth keeping.
+  const todayCount = useMemo(() => countToday(history, { track: 'strength' }), [history]);
   const streak = useMemo(() => streakDays(history), [history]);
 
   if (!ready) return <StatusBar style="light" />;
@@ -110,8 +137,11 @@ export default function App() {
           onChangeLevel={(level) => updateSettings({ level })}
           onToggleSound={() => updateSettings({ soundEnabled: !settings.soundEnabled })}
           onToggleHaptics={() => updateSettings({ hapticsEnabled: !settings.hapticsEnabled })}
+          onUpdateSettings={updateSettings}
+          reminderPermissionDenied={reminderDenied}
           onStartRoutine={() => start('routine')}
           onStartQuick={() => start('quick')}
+          onStartRelease={() => start('release')}
           onOpenHistory={() => setScreen('history')}
         />
       )}
@@ -126,7 +156,15 @@ export default function App() {
         />
       )}
 
-      {screen === 'rating' && <RatingScreen onSubmit={handleRating} />}
+      {/* A release session isn't graded on effort — asking "how hard was that?"
+          after ten minutes of breathing would be asking the wrong question. */}
+      {screen === 'rating' && (
+        <RatingScreen
+          onSubmit={handleRating}
+          title={mode === 'release' ? 'How does it feel now?' : 'How hard was that?'}
+          scale={mode === 'release' ? 'tension' : 'effort'}
+        />
+      )}
 
       {screen === 'summary' && saved && (
         <SummaryScreen

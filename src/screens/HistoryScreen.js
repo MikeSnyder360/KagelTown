@@ -2,7 +2,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Card, Label, Pill, Screen } from '../components/ui';
 import { LEVELS, MODES } from '../data/program';
-import { shortDate, tension, timeOfDay, weekdayName } from '../format';
+import { clock, shortDate, tension, timeOfDay, weekdayName } from '../format';
 import { lifetimeTensionMs, streakDays } from '../stats';
 import { colors, radius, space, type } from '../theme';
 
@@ -56,8 +56,10 @@ export default function HistoryScreen({ history, onBack, onDelete }) {
                 {MODES[session.type]?.label ?? session.type}
               </Pill>
               <Text style={styles.cardMeta}>
-                {LEVELS[session.level]?.label ?? session.level} · {session.reps} reps ·{' '}
-                {tension(session.tensionMs)} under tension
+                {LEVELS[session.level]?.label ?? session.level} ·{' '}
+                {(session.track ?? 'strength') === 'release'
+                  ? `${session.reps} breaths · ${clock(session.totalMs)}`
+                  : `${session.reps} reps · ${tension(session.tensionMs)} under tension`}
               </Text>
             </View>
 

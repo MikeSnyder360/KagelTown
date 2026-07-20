@@ -5,8 +5,13 @@ const SETTINGS_KEY = 'kageltown.settings.v1';
 
 export const DEFAULT_SETTINGS = {
   level: 'foundation',
-  soundEnabled: false, // this app is used in public far more often than not
+  soundEnabled: true,
   hapticsEnabled: true,
+  // Off until asked for — an app shouldn't grab notification permission on
+  // first launch before it has earned it.
+  reminderEnabled: false,
+  reminderHour: 9,
+  reminderMinute: 0,
 };
 
 /**

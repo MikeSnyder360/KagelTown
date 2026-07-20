@@ -1,12 +1,15 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import ReminderCard from '../components/ReminderCard';
 import { Button, Card, Label, Pill, ProgressBar, Row, Screen } from '../components/ui';
 import {
   LEVELS,
   LEVEL_ORDER,
+  PRESCRIBED_LEVEL,
   blocksFor,
   estimateMinutes,
-  plannedReps,
+  isFloorWork,
+  plannedUnits,
 } from '../data/program';
 import { tension } from '../format';
 import { colors, radius, space, type } from '../theme';
@@ -19,12 +22,16 @@ export default function HomeScreen({
   onChangeLevel,
   onToggleSound,
   onToggleHaptics,
+  onUpdateSettings,
+  reminderPermissionDenied,
   onStartRoutine,
   onStartQuick,
+  onStartRelease,
   onOpenHistory,
 }) {
   const level = LEVELS[settings.level];
   const blocks = blocksFor(settings.level, 'routine');
+  const releaseBlocks = blocksFor(settings.level, 'release');
   const target = level.dailyTarget;
   const done = Math.min(todayCount, target);
 
@@ -63,7 +70,7 @@ export default function HomeScreen({
           <Text style={styles.blurb}>{level.blurb}</Text>
 
           <Text style={styles.estimate}>
-            {blocks.length} blocks · {plannedReps(settings.level)} reps · about{' '}
+            {blocks.length} blocks · {plannedUnits(settings.level)} reps · about{' '}
             {estimateMinutes(settings.level)} min
           </Text>
           <Button
@@ -78,6 +85,27 @@ export default function HomeScreen({
             tone="neutral"
             style={styles.ctaSecondary}
           />
+          <Text style={styles.stopIfPain}>
+            Stop the strength work if it hurts, and use Release instead.
+          </Text>
+        </Card>
+
+        {/* Deliberately its own card, above the level picker and never gated by
+            it. If you're in pain, this is the thing you need, and it shouldn't
+            be reachable only by scrolling past the work that's hurting you. */}
+        <Card style={styles.releaseCard}>
+          <Row style={styles.releaseTop}>
+            <Label color={colors.release}>Release &amp; stretch</Label>
+            <Pill color={colors.release}>For pain</Pill>
+          </Row>
+          <Text style={styles.releaseBlurb}>
+            Belly breathing and three gravity-assisted stretches — 4 seconds in, 4 seconds out. No
+            squeezing at all. Do this now if you have pain or spasms.
+          </Text>
+          <Text style={styles.estimate}>
+            {releaseBlocks.length} moves · about {estimateMinutes(settings.level, 'release')} min
+          </Text>
+          <Button title="Start release" onPress={onStartRelease} tone="rest" style={styles.cta} />
         </Card>
 
         <Label style={styles.sectionLabel}>Level</Label>
@@ -93,11 +121,16 @@ export default function HomeScreen({
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
               >
-                <Text style={[styles.levelLabel, selected && styles.levelLabelSelected]}>
-                  {option.label}
-                </Text>
+                <Row style={styles.levelHead}>
+                  <Text style={[styles.levelLabel, selected && styles.levelLabelSelected]}>
+                    {option.label}
+                  </Text>
+                  {/* Worth calling out which one is the program as written —
+                      Strong deliberately goes past it. */}
+                  {key === PRESCRIBED_LEVEL && <Pill color={colors.release}>Prescribed</Pill>}
+                </Row>
                 <Text style={[styles.levelSub, selected && styles.levelSubSelected]}>
-                  {option.sub} · {blocksFor(key).length} blocks · {option.dailyTarget}×/day
+                  {option.sub} · {plannedUnits(key)} reps · {option.dailyTarget}×/day
                 </Text>
               </Pressable>
             );
@@ -118,7 +151,13 @@ export default function HomeScreen({
               <Text style={styles.blockOrder}>{i + 1}</Text>
               <View style={styles.blockMain}>
                 <Text style={styles.blockName}>{block.exercise.name}</Text>
-                <Text style={styles.blockDetail}>{block.exercise.detail}</Text>
+                <Text style={styles.blockDetail}>
+                  {block.exercise.detail}
+                  {/* Flagged so the one move that didn't come from the program
+                      sheet isn't silently indistinguishable from the ones that
+                      did. */}
+                  {block.exercise.fromSheet === false ? ' · added' : ''}
+                </Text>
               </View>
               <View style={styles.blockTargets}>
                 <Text style={styles.blockReps}>{block.reps} reps</Text>
@@ -131,7 +170,15 @@ export default function HomeScreen({
           <View style={styles.blockSummary}>
             <Text style={styles.blockSummaryText}>
               hold / release · {level.blockRestSec}s between blocks ·{' '}
-              {tension(blocks.reduce((sum, b) => sum + b.reps * b.holdSec, 0) * 1000)} under tension
+              {/* Must match what the runner counts, which is pelvic floor
+                  contraction only — the bridge's holds are excluded here too. */}
+              {tension(
+                blocks.reduce(
+                  (sum, b) => (isFloorWork(b.exercise) ? sum + b.reps * b.holdSec : sum),
+                  0
+                ) * 1000
+              )}{' '}
+              under tension
             </Text>
           </View>
         </Card>
@@ -147,11 +194,18 @@ export default function HomeScreen({
           <View style={styles.toggleDivider} />
           <Toggle
             label="Sound"
-            hint="Off by default. This is not a workout you want announced."
+            hint="Turn this off if you're somewhere you'd rather not be overheard."
             value={settings.soundEnabled}
             onToggle={onToggleSound}
           />
         </Card>
+
+        <Label style={styles.sectionLabel}>Reminders</Label>
+        <ReminderCard
+          settings={settings}
+          onChange={onUpdateSettings}
+          permissionDenied={reminderPermissionDenied}
+        />
 
         <Text style={styles.footnote}>
           Everything stays on this device. Nothing is uploaded, and there's no account.
@@ -192,6 +246,19 @@ const styles = StyleSheet.create({
   estimate: { ...type.body, color: colors.textFaint, marginTop: space(2) },
   cta: { marginTop: space(2) },
   ctaSecondary: { marginTop: space(1), minHeight: 54 },
+  stopIfPain: {
+    fontSize: 13,
+    color: colors.squeeze,
+    marginTop: space(1.5),
+    lineHeight: 18,
+  },
+  releaseCard: {
+    marginTop: space(2),
+    padding: space(2.5),
+    borderColor: colors.release,
+  },
+  releaseTop: { justifyContent: 'space-between' },
+  releaseBlurb: { ...type.body, color: colors.textDim, marginTop: space(1.5), lineHeight: 23 },
   sectionLabel: { marginTop: space(4), marginBottom: space(1.5) },
   levels: { gap: space(1) },
   levelChip: {
@@ -203,6 +270,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space(2),
   },
   levelChipSelected: { borderColor: colors.release, backgroundColor: colors.surfaceHigh },
+  levelHead: { justifyContent: 'space-between' },
   levelLabel: { ...type.body, color: colors.textDim, fontWeight: '700' },
   levelLabelSelected: { color: colors.text },
   levelSub: { fontSize: 13, color: colors.textFaint, marginTop: 2 },

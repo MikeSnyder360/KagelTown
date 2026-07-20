@@ -2,18 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { cue } from '../cues';
-import { LEVELS, PREP_SEC, blocksFor } from '../data/program';
+import { BREATH, LEVELS, PREP_SEC, blocksFor, isFloorWork, trackFor } from '../data/program';
 
 /**
  * The whole session is expanded into a flat list of phases up front. Advancing is
  * then just an index bump, which keeps "what comes next" out of the render path
  * and makes the sequence trivial to reason about (and to test).
  *
- *   prep
- *   block 1: squeeze → release → squeeze → release → …
- *            → block rest
- *   block 2: …
- *   block N: … → release → done   (no trailing block rest)
+ *   strength: prep
+ *             block 1: squeeze → release → squeeze → release → … → block rest
+ *             block N: … → release → done   (no trailing block rest)
+ *
+ *   release:  block 1: setup → inhale → exhale → inhale → exhale → …
+ *             block N: setup → … → exhale → done
  *
  * Unlike the HIIT circuit this came from, *every* phase is timed — there is no
  * "press when you've hit your reps". A pelvic floor rep is defined by its
@@ -21,6 +22,51 @@ import { LEVELS, PREP_SEC, blocksFor } from '../data/program';
  * the screen. That's the point: the session should be runnable face-down.
  */
 function buildPhases(levelKey, mode) {
+  return trackFor(mode) === 'release'
+    ? buildReleasePhases(levelKey, mode)
+    : buildStrengthPhases(levelKey, mode);
+}
+
+/**
+ * Down-training. Every block is the same 4s/4s belly breath — the only thing
+ * that changes is what your body is doing while you breathe, so a block is just
+ * "get into position, then breathe N times".
+ */
+function buildReleasePhases(levelKey, mode) {
+  const blocks = blocksFor(levelKey, mode);
+  const phases = [];
+
+  blocks.forEach((block, blockIndex) => {
+    // Setup doubles as the rest between blocks — no separate rest phase.
+    phases.push({
+      kind: 'setup',
+      blockIndex,
+      block,
+      durationMs: block.setupSec * 1000,
+    });
+
+    for (let cycle = 0; cycle < block.cycles; cycle += 1) {
+      phases.push({
+        kind: 'inhale',
+        blockIndex,
+        block,
+        rep: cycle,
+        durationMs: BREATH.inhaleSec * 1000,
+      });
+      phases.push({
+        kind: 'exhale',
+        blockIndex,
+        block,
+        rep: cycle,
+        durationMs: BREATH.exhaleSec * 1000,
+      });
+    }
+  });
+
+  return phases;
+}
+
+function buildStrengthPhases(levelKey, mode) {
   const level = LEVELS[levelKey];
   const blocks = blocksFor(levelKey, mode);
   const phases = [];
@@ -33,9 +79,15 @@ function buildPhases(levelKey, mode) {
   });
 
   blocks.forEach((block, blockIndex) => {
+    // The bridge is a hip lift, not a pelvic floor contraction, so it gets its
+    // own pair of phase kinds rather than borrowing squeeze/release.
+    const floor = isFloorWork(block.exercise);
+    const workKind = floor ? 'squeeze' : 'lift';
+    const restKind = floor ? 'release' : 'lower';
+
     for (let rep = 0; rep < block.reps; rep += 1) {
       phases.push({
-        kind: 'squeeze',
+        kind: workKind,
         blockIndex,
         block,
         rep,
@@ -45,7 +97,7 @@ function buildPhases(levelKey, mode) {
       // A zero-length relax would render as a phase that's already over.
       if (block.relaxSec > 0) {
         phases.push({
-          kind: 'release',
+          kind: restKind,
           blockIndex,
           block,
           rep,
@@ -113,9 +165,10 @@ export function useKegelSession(levelKey, mode, { soundEnabled = false, hapticsE
 
     const spent = bankedMs + (runningSince === null ? 0 : Math.max(0, Date.now() - runningSince));
 
-    if (current.kind === 'squeeze') {
-      // Only the squeeze counts as time under tension — that's the number the
-      // summary and the history trend are built on.
+    if (current.kind === 'squeeze' || current.kind === 'lift') {
+      // Per-block working time. Whether it counts toward *pelvic floor* tension
+      // is decided below, when the blocks are summed — a bridge hold is working
+      // time, but it isn't a contraction.
       setTensionByBlock((prev) => {
         const next = [...prev];
         next[current.blockIndex] += spent;
@@ -134,8 +187,10 @@ export function useKegelSession(levelKey, mode, { soundEnabled = false, hapticsE
     }
 
     const next = phases[nextIndex];
-    if (next.kind === 'squeeze') fire('squeeze');
-    else if (next.kind === 'release') fire('release');
+    if (next.kind === 'squeeze' || next.kind === 'lift') fire('squeeze');
+    else if (next.kind === 'release' || next.kind === 'lower') fire('release');
+    else if (next.kind === 'inhale') fire('inhale');
+    else if (next.kind === 'exhale') fire('exhale');
     else if (next.kind === 'blockRest') fire('done');
 
     setIndex(nextIndex);
@@ -158,6 +213,10 @@ export function useKegelSession(levelKey, mode, { soundEnabled = false, hapticsE
   useEffect(() => {
     if (isFinished || isPaused || !phase) return;
     if (phase.durationMs < TICK_THRESHOLD_MS) return;
+    // A breath is exactly at the threshold, but counting down into every inhale
+    // and exhale would buzz continuously for ten minutes — the opposite of what
+    // the release track is for.
+    if (phase.kind === 'inhale' || phase.kind === 'exhale') return;
     const secondsLeft = Math.ceil((phase.durationMs - elapsedMs) / 1000);
     if (secondsLeft <= 3 && secondsLeft >= 1 && lastTickRef.current !== secondsLeft) {
       lastTickRef.current = secondsLeft;
@@ -165,12 +224,24 @@ export function useKegelSession(levelKey, mode, { soundEnabled = false, hapticsE
     }
   }, [elapsedMs, fire, isFinished, isPaused, phase]);
 
+  // Mirrored into a ref so pause() can read the current value without nesting
+  // one setState inside another's updater.
+  const runningSinceRef = useRef(runningSince);
+  useEffect(() => {
+    runningSinceRef.current = runningSince;
+  }, [runningSince]);
+
+  // Both updaters here are pure. They have to be: React double-invokes updaters
+  // in development to surface exactly this kind of impurity, so banking the
+  // elapsed time from *inside* the setRunningSince updater — as this originally
+  // did, inherited from the HIIT circuit hook — banked it twice on every pause
+  // and silently inflated the session total.
   const pause = useCallback(() => {
-    setRunningSince((since) => {
-      if (since === null) return null;
-      setBankedMs((banked) => banked + Math.max(0, Date.now() - since));
-      return null;
-    });
+    const since = runningSinceRef.current;
+    if (since === null) return;
+    const spent = Math.max(0, Date.now() - since);
+    setBankedMs((banked) => banked + spent);
+    setRunningSince(null);
   }, []);
 
   const resume = useCallback(() => {
@@ -192,17 +263,31 @@ export function useKegelSession(levelKey, mode, { soundEnabled = false, hapticsE
     return () => sub.remove();
   }, [pause]);
 
-  const tensionMs = tensionByBlock.reduce((sum, ms) => sum + ms, 0);
-  const plannedTensionMs = blocks.reduce((sum, b) => sum + b.reps * b.holdSec * 1000, 0);
-  const reps = blocks.reduce((sum, b) => sum + b.reps, 0);
+  const isRelease = trackFor(mode) === 'release';
 
-  // Reps completed so far, for the live "4 / 10" counter.
+  // "Time under tension" means pelvic floor contraction and nothing else. The
+  // glute bridge is real work, but counting its holds here would inflate the
+  // one number the whole progression is judged on with glute time.
+  const tensionMs = tensionByBlock.reduce(
+    (sum, ms, i) => (isFloorWork(blocks[i].exercise) ? sum + ms : sum),
+    0
+  );
+  const plannedTensionMs = isRelease
+    ? 0
+    : blocks.reduce(
+        (sum, b) => (isFloorWork(b.exercise) ? sum + b.reps * b.holdSec * 1000 : sum),
+        0
+      );
+
+  // Reps on the strength track, breath cycles on the release track — the same
+  // "N of M" counter, counting whichever unit the session is made of.
+  const reps = blocks.reduce((sum, b) => sum + (b.reps ?? b.cycles), 0);
+  const countedKinds = isRelease ? ['inhale'] : ['squeeze', 'lift'];
+
   const repsDone = useMemo(
-    () =>
-      phases
-        .slice(0, index)
-        .filter((p) => p.kind === 'squeeze').length,
-    [index, phases]
+    () => phases.slice(0, index).filter((p) => countedKinds.includes(p.kind)).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [countedKinds.join(), index, phases]
   );
 
   const buildSession = useCallback(
@@ -217,15 +302,27 @@ export function useKegelSession(levelKey, mode, { soundEnabled = false, hapticsE
       plannedTensionMs,
       releaseMs,
       totalMs: tensionMs + releaseMs,
+      track: isRelease ? 'release' : 'strength',
       blocks: blocks.map((b, i) => ({
         order: b.exercise.order,
         name: b.exercise.name,
-        reps: b.reps,
-        holdSec: b.holdSec,
+        reps: b.reps ?? b.cycles,
+        holdSec: b.holdSec ?? BREATH.inhaleSec,
         tensionMs: tensionByBlock[i],
       })),
     }),
-    [blocks, levelKey, mode, plannedTensionMs, releaseMs, reps, startedAtISO, tensionByBlock, tensionMs]
+    [
+      blocks,
+      isRelease,
+      levelKey,
+      mode,
+      plannedTensionMs,
+      releaseMs,
+      reps,
+      startedAtISO,
+      tensionByBlock,
+      tensionMs,
+    ]
   );
 
   return {

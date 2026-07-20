@@ -6,31 +6,58 @@ import { colors, radius, space, type } from '../theme';
 
 const SCALE = Array.from({ length: 10 }, (_, i) => i + 1);
 
-const DESCRIPTIONS = {
-  1: 'Barely registered',
-  2: 'Very easy',
-  3: 'Easy',
-  4: 'Comfortable',
-  5: 'Moderate',
-  6: 'Working',
-  7: 'Hard — holds slipping',
-  8: 'Very hard',
-  9: 'Could not hold the last reps',
-  10: 'Everything I had',
+const SCALES = {
+  effort: {
+    prompt:
+      "Rate the effort 1 to 10. This is the number worth watching — the same routine getting easier is the whole point, and it's the only signal for when to move up a level.",
+    descriptions: {
+      1: 'Barely registered',
+      2: 'Very easy',
+      3: 'Easy',
+      4: 'Comfortable',
+      5: 'Moderate',
+      6: 'Working',
+      7: 'Hard — holds slipping',
+      8: 'Very hard',
+      9: 'Could not hold the last reps',
+      10: 'Everything I had',
+    },
+  },
+  // Down-training is graded on what's left, not on what it cost. Rating a
+  // relaxation session for "effort" would reward trying hard at it, which is
+  // precisely the habit these moves exist to break.
+  tension: {
+    prompt:
+      'Rate what you can still feel, 1 to 10. Tracked separately from the strength work — this one you want going down.',
+    descriptions: {
+      1: 'Completely settled',
+      2: 'Very loose',
+      3: 'Loose',
+      4: 'Mostly eased',
+      5: 'Some tension left',
+      6: 'Still tight',
+      7: 'Tight',
+      8: 'Very tight',
+      9: 'Painful',
+      10: 'No relief at all',
+    },
+  },
 };
 
-export default function RatingScreen({ onSubmit, title = 'How hard was that?' }) {
+export default function RatingScreen({
+  onSubmit,
+  title = 'How hard was that?',
+  scale = 'effort',
+}) {
   const [rating, setRating] = useState(null);
+  const { prompt, descriptions } = SCALES[scale] ?? SCALES.effort;
 
   return (
     <Screen>
       <View style={styles.content}>
         <Label color={colors.release}>Session complete</Label>
         <Text style={styles.title}>{title}</Text>
-        <Text style={styles.subtitle}>
-          Rate the effort 1 to 10. This is the number worth watching — the same routine getting
-          easier is the whole point, and it's the only signal for when to move up a level.
-        </Text>
+        <Text style={styles.subtitle}>{prompt}</Text>
 
         <View style={styles.grid}>
           {SCALE.map((n) => {
@@ -42,7 +69,7 @@ export default function RatingScreen({ onSubmit, title = 'How hard was that?' })
                 style={[styles.cell, selected && styles.cellSelected]}
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
-                accessibilityLabel={`${n} — ${DESCRIPTIONS[n]}`}
+                accessibilityLabel={`${n} — ${descriptions[n]}`}
               >
                 <Text style={[styles.cellText, selected && styles.cellTextSelected]}>{n}</Text>
               </Pressable>
@@ -51,7 +78,7 @@ export default function RatingScreen({ onSubmit, title = 'How hard was that?' })
         </View>
 
         <Text style={styles.description}>
-          {rating ? DESCRIPTIONS[rating] : 'Pick a number to continue'}
+          {rating ? descriptions[rating] : 'Pick a number to continue'}
         </Text>
       </View>
 

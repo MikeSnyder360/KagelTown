@@ -3,7 +3,7 @@ import { Alert, Animated, Easing, Pressable, StyleSheet, Text, View } from 'reac
 import { useKeepAwake } from 'expo-keep-awake';
 
 import { Button, Label, ProgressBar, Screen } from '../components/ui';
-import { LEVELS, MODES } from '../data/program';
+import { GOLDEN_RULE, LEVELS, MODES, trackFor } from '../data/program';
 import { countdown, tension } from '../format';
 import { useKegelSession } from '../hooks/useKegelSession';
 import { colors, space, type } from '../theme';
@@ -13,7 +13,17 @@ const TONE = {
   squeeze: { color: colors.squeeze, word: 'Squeeze' },
   release: { color: colors.release, word: 'Release' },
   blockRest: { color: colors.rest, word: 'Rest' },
+  setup: { color: colors.accent, word: 'Get into position' },
+  inhale: { color: colors.release, word: 'Breathe in' },
+  exhale: { color: colors.rest, word: 'Breathe out' },
+  lift: { color: colors.lift, word: 'Lift' },
+  lower: { color: colors.release, word: 'Lower' },
 };
+
+// The circle grows on a squeeze, an inhale and a hip lift — in each case the
+// visual follows the instruction, and on the release track the instruction is
+// to open rather than to tighten.
+const EXPANDING = new Set(['squeeze', 'inhale', 'lift']);
 
 // The circle sits at this fraction of full size when relaxed, so "let go" is a
 // visible collapse rather than a subtle nudge.
@@ -67,6 +77,10 @@ export default function SessionScreen({ levelKey, mode, settings, onFinish, onQu
   const tone = TONE[phase.kind];
   const level = LEVELS[levelKey];
   const isSqueeze = phase.kind === 'squeeze';
+  const isLift = phase.kind === 'lift';
+  const isRep = isSqueeze || isLift || phase.kind === 'release' || phase.kind === 'lower';
+  const isBreath = phase.kind === 'inhale' || phase.kind === 'exhale';
+  const isRelease = trackFor(mode) === 'release';
 
   return (
     <Screen>
@@ -104,13 +118,19 @@ export default function SessionScreen({ levelKey, mode, settings, onFinish, onQu
           </>
         )}
 
-        {(isSqueeze || phase.kind === 'release') && (
+        {isRep && (
           <>
             <Text style={styles.blockName}>{phase.block.exercise.name}</Text>
             <Text style={styles.repCount}>
               Rep {phase.rep + 1} of {phase.block.reps} · block {phase.blockIndex + 1} of{' '}
               {totalBlocks}
             </Text>
+            {/* The bridge is the one strength move that isn't a contraction, so
+                it keeps its technique cue on screen rather than assuming you
+                remember what the app is asking for. */}
+            {phase.block.exercise.motion === 'bridge' && (
+              <Text style={styles.cue}>{phase.block.exercise.cue}</Text>
+            )}
           </>
         )}
 
@@ -120,20 +140,50 @@ export default function SessionScreen({ levelKey, mode, settings, onFinish, onQu
             <Text style={styles.cue}>{phase.nextBlock.exercise.cue}</Text>
           </>
         )}
+
+        {phase.kind === 'setup' && (
+          <>
+            <Text style={styles.blockName}>{phase.block.exercise.name}</Text>
+            <Text style={styles.cue}>{phase.block.exercise.cue}</Text>
+            {phase.block.exercise.warning ? (
+              <Text style={styles.warning}>{phase.block.exercise.warning}</Text>
+            ) : null}
+          </>
+        )}
+
+        {isBreath && (
+          <>
+            <Text style={styles.blockName}>{phase.block.exercise.name}</Text>
+            <Text style={styles.repCount}>
+              Breath {phase.rep + 1} of {phase.block.cycles} · block {phase.blockIndex + 1} of{' '}
+              {totalBlocks}
+            </Text>
+            {phase.block.exercise.warning ? (
+              <Text style={styles.warning}>{phase.block.exercise.warning}</Text>
+            ) : null}
+          </>
+        )}
       </View>
 
       <View style={styles.footer}>
-        <View style={styles.tally}>
-          <Text style={styles.tallyText}>
-            {repsDone} / {reps} reps
-          </Text>
-          <Text style={styles.tallyText}>{tension(tensionMs)} under tension</Text>
-        </View>
-        {(phase.kind === 'prep' || phase.kind === 'blockRest') && (
+        {isRelease ? (
+          <Text style={styles.goldenRule}>{GOLDEN_RULE}</Text>
+        ) : (
+          <View style={styles.tally}>
+            <Text style={styles.tallyText}>
+              {repsDone} / {reps} reps
+            </Text>
+            <Text style={styles.tallyText}>{tension(tensionMs)} under tension</Text>
+          </View>
+        )}
+        {(phase.kind === 'prep' || phase.kind === 'blockRest' || phase.kind === 'setup') && (
           <Button title="Skip ahead" onPress={advance} tone="rest" />
         )}
         {isSqueeze && phase.durationMs >= COUNTDOWN_FLOOR_MS && (
           <Button title="Let go early" onPress={advance} tone="squeeze" />
+        )}
+        {isLift && phase.durationMs >= COUNTDOWN_FLOOR_MS && (
+          <Button title="Lower early" onPress={advance} tone="neutral" />
         )}
       </View>
 
@@ -146,15 +196,21 @@ export default function SessionScreen({ levelKey, mode, settings, onFinish, onQu
 function Pulse({ phase, color, children }) {
   const scale = useRef(new Animated.Value(RELAXED_SCALE)).current;
 
+  const isBreath = phase.kind === 'inhale' || phase.kind === 'exhale';
+
   useEffect(() => {
     Animated.timing(scale, {
-      toValue: phase.kind === 'squeeze' ? 1 : RELAXED_SCALE,
-      duration: Math.min(phase.durationMs, RAMP_MS),
-      easing: Easing.out(Easing.quad),
+      toValue: EXPANDING.has(phase.kind) ? 1 : RELAXED_SCALE,
+      // A breath ramps over its whole four seconds — the circle *is* the pacer,
+      // so following it with your lungs has to take exactly as long as the
+      // phase. Everywhere else the ramp is capped so a 30s hold doesn't grow
+      // imperceptibly for 30 seconds.
+      duration: isBreath ? phase.durationMs : Math.min(phase.durationMs, RAMP_MS),
+      easing: isBreath ? Easing.inOut(Easing.sin) : Easing.out(Easing.quad),
       useNativeDriver: true,
     }).start();
     // Keyed on the phase index so repeated squeezes each re-run the animation.
-  }, [phase.kind, phase.blockIndex, phase.rep, phase.durationMs, scale]);
+  }, [isBreath, phase.kind, phase.blockIndex, phase.rep, phase.durationMs, scale]);
 
   return (
     <View style={styles.pulseWrap}>
@@ -256,6 +312,20 @@ const styles = StyleSheet.create({
     marginBottom: space(1.5),
   },
   tallyText: { ...type.mono, fontSize: 14, color: colors.textFaint },
+  goldenRule: {
+    fontSize: 13,
+    color: colors.textFaint,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginBottom: space(1.5),
+  },
+  warning: {
+    ...type.body,
+    fontWeight: '700',
+    color: colors.squeeze,
+    marginTop: space(1.5),
+    textAlign: 'center',
+  },
   overlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(10,11,20,0.97)',

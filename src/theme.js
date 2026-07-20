@@ -15,6 +15,7 @@ export const colors = {
 
   squeeze: '#F2557B', // contract — warm, "do something"
   release: '#4FD1C5', // relax — cool, "let go"
+  lift: '#E8A13C', // glute bridge — deliberately not the squeeze colour
   rest: '#6F8BFF', // between blocks
   danger: '#E05A4A', // quit / delete
   accent: '#A78BFA',
